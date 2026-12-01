@@ -12,7 +12,7 @@ cd $(git rev-parse --show-toplevel)
 git branch --set-upstream-to=origin/main
 git pull --rebase
 export day=day01
-cargo new $day
+cargo new  --vcs none $day
 cp -r template/* $day/
 find $day -type f -exec sed -i "s/template/$day/g" {} +
 make format
@@ -37,7 +37,7 @@ make format
 To make a new lib:
 
 ```
-cargo new --lib foo
+cargo new --vcs none --lib foo
 ```
 
 Then you can refer to that lib in the Cargo.toml:
