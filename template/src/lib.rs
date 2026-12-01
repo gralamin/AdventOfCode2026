@@ -11,7 +11,6 @@ use std::println as info;
 // Normal structure derives
 //#[derive(Debug, Copy, Clone, PartialEq)]
 
-
 /// Foo
 /// ```
 /// let vec1: Vec<String> = vec![
