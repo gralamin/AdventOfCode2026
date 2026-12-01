@@ -76,9 +76,7 @@ mod tests {
 
     #[test]
     fn test_count_items() {
-        let input = vec![
-            1, 2, 3, 4, 2, 3, 4, 3, 4, 4, 5
-        ];
+        let input = vec![1, 2, 3, 4, 2, 3, 4, 3, 4, 4, 5];
         let mut expected = CountMap::new();
         expected.insert(1, 1);
         expected.insert(5, 1);
@@ -96,6 +94,9 @@ mod tests {
         input.insert(2, 2);
         input.insert(3, 3);
         input.insert(4, 4);
-        assert_eq!(sort_id_by_count(&input), vec![(1, 1), (5, 1), (2, 2), (3, 3), (4, 4)]);
+        assert_eq!(
+            sort_id_by_count(&input),
+            vec![(1, 1), (5, 1), (2, 2), (3, 3), (4, 4)]
+        );
     }
 }
