@@ -50,16 +50,24 @@ pub fn puzzle_a(num_list: &Vec<DataType>) -> DataType {
     return most * second_most * third_most;
 }
 
-/// Foo
+/// This is the reverse of A
 /// ```
 /// let vec1: Vec<i32> = vec![
 ///     57,57,55,57,76,78,57,45,43,78,43,76,43,
 ///     78,57,45,57,76,43,43,76
 /// ];
-/// assert_eq!(day01::puzzle_b(&vec1), 0);
+/// assert_eq!(day01::puzzle_b(&vec1), 193050);
 /// ```
-pub fn puzzle_b(string_list: &Vec<DataType>) -> u32 {
-    return 0;
+pub fn puzzle_b(num_list: &Vec<DataType>) -> DataType {
+    let map = count_items(&num_list);
+    info!("map: {:#?}", map);
+    let mut results = sort_id_by_count(&map);
+    results.reverse();
+    info!("results: {:#?}", results);
+    let most = results.pop().unwrap().0;
+    let second_most = results.pop().unwrap().0;
+    let third_most = results.pop().unwrap().0;
+    return most * second_most * third_most;
 }
 
 #[cfg(test)]
