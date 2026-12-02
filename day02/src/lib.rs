@@ -8,18 +8,80 @@ use log::info;
 #[cfg(test)]
 use std::println as info;
 
-// Normal structure derives
-//#[derive(Debug, Copy, Clone, PartialEq)]
+#[derive(Debug, Copy, Clone, PartialEq)]
+enum WayPoint {
+    RED,
+    ORANGE,
+    YELLOW,
+    GREEN,
+    BLUE,
+    VIOLET,
+}
 
-/// Foo
+impl WayPoint {
+    fn from_char(c: char) -> Option<Self> {
+        match c {
+            'r' => Some(Self::RED),
+            'o' => Some(Self::ORANGE),
+            'y' => Some(Self::YELLOW),
+            'g' => Some(Self::GREEN),
+            'b' => Some(Self::BLUE),
+            'v' => Some(Self::VIOLET),
+            _ => None,
+        }
+    }
+
+    fn to_char(self) -> char {
+        match self {
+            Self::RED => 'r',
+            Self::ORANGE => 'o',
+            Self::YELLOW => 'y',
+            Self::GREEN => 'g',
+            Self::BLUE => 'b',
+            Self::VIOLET => 'v',
+        }
+    }
+}
+
+fn move_waypoints(start: WayPoint, end: WayPoint) -> usize {
+    let order = vec![
+        WayPoint::RED,
+        WayPoint::ORANGE,
+        WayPoint::YELLOW,
+        WayPoint::GREEN,
+        WayPoint::BLUE,
+        WayPoint::VIOLET,
+    ];
+    // red to orange -> 1 move
+    // orange to red -> 5 move
+    let start_index = order.iter().position(|&x| x == start).unwrap();
+    let end_index = order.iter().position(|&x| x == end).unwrap();
+    if end_index > start_index {
+        return end_index - start_index;
+    } else {
+        return order.len() - start_index + end_index;
+    }
+}
+
+/// Read input as instructions following repeating pattern.
 /// ```
 /// let vec1: Vec<String> = vec![
-///     "foo"
+///     "obbvb"
 /// ].iter().map(|s| s.to_string()).collect();
-/// assert_eq!(day02::puzzle_a(&vec1), 0);
+/// assert_eq!(day02::puzzle_a(&vec1), 16);
 /// ```
-pub fn puzzle_a(string_list: &Vec<String>) -> u32 {
-    return 0;
+pub fn puzzle_a(string_list: &Vec<String>) -> usize {
+    let input = string_list.first().unwrap();
+    let start = WayPoint::RED;
+    let mut cur = start;
+    let mut distance = 0;
+    for i in input.chars() {
+        let ins = WayPoint::from_char(i).unwrap();
+        info!("i {} -> Parsed {:?}, back is {}", i, ins, ins.to_char());
+        distance += move_waypoints(cur, ins);
+        cur = ins;
+    }
+    return distance;
 }
 
 /// Foo
@@ -33,33 +95,25 @@ pub fn puzzle_b(string_list: &Vec<String>) -> u32 {
     return 0;
 }
 
-/// Delete this after starting on puzzle_a.
-/// ```
-/// let vec1: Vec<u32> = vec![];
-/// let vec2: Vec<u32> = vec![1];
-/// assert_eq!(day02::coverage_workaround(&vec1), 1);
-/// assert_eq!(day02::coverage_workaround(&vec2), 2);
-/// ```
-pub fn coverage_workaround(a: &Vec<u32>) -> u32 {
-    if a.len() == 0 {
-        info!("Example logging of {:?}", a);
-        return 1;
-    } else {
-        return 2;
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn test_puzzle_a() {
-        let vec1: Vec<String> = vec!["7,1", "11,1", "11,7", "9,7", "9,5", "2,5", "2,3", "7,3"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
-        let expected = 0;
-        assert_eq!(puzzle_a(&vec1), expected);
+        let vec1: Vec<String> = vec!["roygbv"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(puzzle_a(&vec1), 11);
+
+        let vec2: Vec<String> = vec!["vbgyor"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(puzzle_a(&vec2), 30);
+
+        let vec3: Vec<String> = vec!["vvvvvv"].iter().map(|s| s.to_string()).collect();
+        assert_eq!(puzzle_a(&vec3), 35);
+    }
+
+    #[test]
+    fn test_move_waypoints() {
+        assert_eq!(move_waypoints(WayPoint::RED, WayPoint::ORANGE), 1);
+        assert_eq!(move_waypoints(WayPoint::ORANGE, WayPoint::RED), 5);
     }
 }
