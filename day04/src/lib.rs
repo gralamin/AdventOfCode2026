@@ -94,15 +94,18 @@ pub fn puzzle_a(string_list: &Vec<String>) -> usize {
     return barcodes.iter().map(|x| instructions(x).len()).sum();
 }
 
-/// Foo
+/// Treat as one line instead
 /// ```
 /// let vec1: Vec<String> = vec![
-///     "foo"
+///     "rro??","?g","?g???","??r?????","??g?","??","yy?v?o","???v","b?g??","?y??v?or","????r?o","??","?????","?r??v?r"
 /// ].iter().map(|s| s.to_string()).collect();
-/// assert_eq!(day04::puzzle_b(&vec1), 0);
+/// assert_eq!(day04::puzzle_b(&vec1), 16);
 /// ```
-pub fn puzzle_b(string_list: &Vec<String>) -> u32 {
-    return 0;
+pub fn puzzle_b(string_list: &Vec<String>) -> usize {
+    let barcodes = convert_input(string_list);
+    // Our solution is fast enough we can just flatten it.
+    let one_code = barcodes.into_iter().flatten().collect();
+    return instructions(&one_code).len();
 }
 
 #[cfg(test)]
