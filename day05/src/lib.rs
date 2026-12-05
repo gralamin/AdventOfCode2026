@@ -2,6 +2,7 @@ extern crate filelib;
 
 type InputNum = i32;
 pub use filelib::load_no_blanks;
+use itertools::Itertools;
 use std::collections::HashSet;
 
 #[cfg(not(test))]
@@ -23,13 +24,16 @@ enum Operations {
 
 impl Operations {
     fn operate(self, cur: InputNum) -> InputNum {
-        let result = match self {
+        let result: InputNum = match self {
             Self::Num(i) => {
+                let mut cur_result: InputNum;
                 if cur == 0 {
-                    return i;
+                    cur_result = i;
+                } else {
+                    let base: InputNum = 10;
+                    cur_result = cur * base.pow(i.ilog10() + 1) + i;
                 }
-                let base: InputNum = 10;
-                return cur * base.pow(i.ilog10() + 1) + i;
+                cur_result
             }
             Self::Mult(i) => i * cur,
             Self::Div(i) => cur / i,
@@ -37,16 +41,15 @@ impl Operations {
                 let string_rep: String = cur.to_string();
                 let a_str = format!("{}", a);
                 let b_str = format!("{}", b);
-                return string_rep.replace(&a_str, &b_str).parse().unwrap();
+                string_rep.replace(&a_str, &b_str).parse().unwrap()
             }
             Self::Oct => format!("{:o}", cur).parse().unwrap(),
             Self::Backspace => {
-                if cur == 0 {
-                    return 0;
-                } else if cur.ilog10() == 0 {
-                    return 0;
+                let mut cur_result = 0;
+                if cur != 0 && cur.ilog10() != 0 {
+                    cur_result = cur / 10;
                 }
-                return cur / 10;
+                cur_result
             }
         };
         info!("Cur {} Op: {:?} -> {}", cur, self, result);
@@ -54,15 +57,69 @@ impl Operations {
     }
 }
 
-/// Follow operations, tracking each distinct number along the way.
+fn parse_operations(string_list: &Vec<String>) -> Vec<Operations> {
+    let mut result = vec![];
+    let parts = string_list[0].split(" ");
+    for init_part in parts {
+        let part = init_part.replace(&['[', ']'], "");
+        if part == "oct" {
+            result.push(Operations::Oct);
+            continue;
+        }
+        if part == "bksp" {
+            result.push(Operations::Backspace);
+            continue;
+        }
+        if part.contains("-") {
+            let (a, b) = part.split_once("->").unwrap();
+            let a_input: InputNum = a.parse().unwrap();
+            let b_input: InputNum = b.parse().unwrap();
+            result.push(Operations::Replace(a_input, b_input));
+            continue;
+        }
+        //Check if it starts with a * / next
+        if part.starts_with("*") {
+            let i: InputNum = part.replace("*", "").parse().unwrap();
+            result.push(Operations::Mult(i));
+            continue;
+        }
+        if part.starts_with("/") {
+            let i: InputNum = part.replace("/", "").parse().unwrap();
+            result.push(Operations::Div(i));
+            continue;
+        }
+        let i: InputNum = part.parse().unwrap();
+        result.push(Operations::Num(i));
+    }
+    return result;
+}
+
+/// Find all values that we could press with some complination of three buttons from the list
 /// ```
 /// let vec1: Vec<String> = vec![
 ///     "[9] [*9] [/2] [1->9] [oct] [bksp]"
 /// ].iter().map(|s| s.to_string()).collect();
 /// assert_eq!(day05::puzzle_a(&vec1), 4268);
 /// ```
-pub fn puzzle_a(string_list: &Vec<String>) -> u32 {
-    return 0;
+pub fn puzzle_a(string_list: &Vec<String>) -> InputNum {
+    let mut seen_values = HashSet::new();
+    let ops = parse_operations(string_list);
+    info!("Parsed: {:?}", ops);
+    for k in 1..=3.min(ops.len()) {
+        // Cannot use permutations because we can press the buttons again
+        // We want "multi_cartesian_product"
+        let iterators = std::iter::repeat(ops.iter().copied()).take(k);
+        for permutation in iterators.multi_cartesian_product() {
+            info!("Trying: {:?}", permutation);
+            let mut value = 0;
+            for op in permutation {
+                value = op.operate(value);
+            }
+            info!("Result: {}", value);
+            seen_values.insert(value);
+        }
+    }
+    return seen_values.into_iter().sum();
 }
 
 /// Foo
