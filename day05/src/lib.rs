@@ -3,7 +3,7 @@ extern crate filelib;
 type InputNum = i32;
 pub use filelib::load_no_blanks;
 use itertools::Itertools;
-use std::collections::HashSet;
+use std::collections::{HashSet, VecDeque};
 
 #[cfg(not(test))]
 use log::info;
@@ -26,7 +26,7 @@ impl Operations {
     fn operate(self, cur: InputNum) -> InputNum {
         let result: InputNum = match self {
             Self::Num(i) => {
-                let mut cur_result: InputNum;
+                let cur_result: InputNum;
                 if cur == 0 {
                     cur_result = i;
                 } else {
@@ -122,15 +122,44 @@ pub fn puzzle_a(string_list: &Vec<String>) -> InputNum {
     return seen_values.into_iter().sum();
 }
 
-/// Foo
+fn bfs_button_presses(ops: &Vec<Operations>, value: InputNum) -> HashSet<InputNum> {
+    let mut visited: HashSet<InputNum> = HashSet::new();
+    let mut seen_values: HashSet<InputNum> = HashSet::new();
+    let mut queue: VecDeque<InputNum> = VecDeque::new();
+    let four_digit_max = 9999;
+
+    visited.insert(value);
+    queue.push_back(value);
+
+    while let Some(current) = queue.pop_front() {
+        for &op in ops {
+            let next = op.operate(current);
+            // 4 digit maximum
+            if next > four_digit_max {
+                continue;
+            }
+
+            seen_values.insert(next);
+
+            if visited.insert(next) {
+                queue.push_back(next);
+            }
+        }
+    }
+    return seen_values;
+}
+
+/// Max 4 digits, press every possible button multiple times
 /// ```
 /// let vec1: Vec<String> = vec![
-///     "foo"
+///     "[9] [*9] [/2] [1->9] [oct] [bksp]"
 /// ].iter().map(|s| s.to_string()).collect();
-/// assert_eq!(day05::puzzle_b(&vec1), 0);
+/// assert_eq!(day05::puzzle_b(&vec1), 35332647);
 /// ```
-pub fn puzzle_b(string_list: &Vec<String>) -> u32 {
-    return 0;
+pub fn puzzle_b(string_list: &Vec<String>) -> InputNum {
+    let ops = parse_operations(string_list);
+    let results = bfs_button_presses(&ops, 0);
+    return results.into_iter().sum();
 }
 
 #[cfg(test)]
