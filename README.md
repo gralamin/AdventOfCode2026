@@ -8,10 +8,11 @@ NO AI WAS USED
 
 Per day, remember to:
 ```
+export day=day07
 cd $(git rev-parse --show-toplevel)
+git checkout README.md
 git branch --set-upstream-to=origin/main
 git pull --rebase
-export day=day06
 cargo new  --vcs none $day
 cp -r template/* $day/
 find $day -type f -exec sed -i "s/template/$day/g" {} +
