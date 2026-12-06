@@ -11,7 +11,7 @@ Per day, remember to:
 cd $(git rev-parse --show-toplevel)
 git branch --set-upstream-to=origin/main
 git pull --rebase
-export day=day01
+export day=day06
 cargo new  --vcs none $day
 cp -r template/* $day/
 find $day -type f -exec sed -i "s/template/$day/g" {} +

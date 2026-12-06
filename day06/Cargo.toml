@@ -9,3 +9,4 @@ edition = "2024"
 colog = "1.4.0"
 filelib = { path = "../filelib" }
 log = { version = "0.4.35", features=["max_level_trace", "release_max_level_warn"] }
+petgraph = "0.8.3"
