@@ -10,10 +10,12 @@ use std::println as info;
 
 use petgraph::algo::dijkstra;
 use petgraph::graph::{NodeIndex, UnGraph};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 type NodeId = u32;
 type EdgeDistance = usize;
+type CoordPrim = i64;
+type GridIndex = (CoordPrim, CoordPrim);
 type Graph = UnGraph<NodeId, ()>;
 
 // Normal structure derives
@@ -85,29 +87,157 @@ pub fn puzzle_a(string_list: &Vec<String>) -> NodeId {
     return find_center(&graph);
 }
 
-/// Foo
-/// ```
-/// let vec1: Vec<String> = vec![
-///     "foo"
-/// ].iter().map(|s| s.to_string()).collect();
-/// assert_eq!(day06::puzzle_b(&vec1), 0);
-/// ```
-pub fn puzzle_b(string_list: &Vec<String>) -> u32 {
-    return 0;
+// Puts the graph on an arbitrary grid
+fn extract_grid_rows(graph: &Graph) -> Vec<Vec<NodeIndex>> {
+    let is_adjacent = |a: NodeIndex, b: NodeIndex| graph.neighbors(a).any(|n| n == b);
+
+    // Choose any node with 2 points as top left corner. We can then treat the solution as a rotation.
+    let top_left = graph
+        .node_indices()
+        .find(|&n| graph.neighbors(n).count() == 2)
+        .expect("No corner node found");
+
+    let mut top_row = vec![top_left];
+    let mut current = top_left;
+    // Get the neighbors that don't have 4 neighbors - they are the rest of this row.
+    while let Some(next) = graph
+        .neighbors(current)
+        .find(|&n| graph.neighbors(n).count() < 4 && !top_row.contains(&n))
+    {
+        top_row.push(next);
+        current = next;
+        // We are at another corner, done
+        if graph.neighbors(next).count() == 2 {
+            break;
+        }
+    }
+
+    let mut rows = vec![top_row.clone()];
+    // we don't need a full clone here
+    let mut seen: HashSet<NodeIndex> = top_row.iter().copied().collect();
+    let row_steps = top_row.len() - 1;
+
+    let mut prev_row = top_row;
+    // Generate the rest of the rows.
+    for _ in 0..row_steps {
+        let mut next_row = Vec::with_capacity(prev_row.len());
+        // If you think of moving down, there should be one neighbor we haven't seen from the edge of the last row
+        // So that becomees first here.
+        let first = graph
+            .neighbors(prev_row[0])
+            .find(|n| !seen.contains(n))
+            .expect("Missing next row start");
+        seen.insert(first);
+        next_row.push(first);
+
+        // We want to check that this is a complete row.
+        for &above in &prev_row[1..] {
+            let prev_in_row = *next_row.last().unwrap();
+            let cell = graph
+                .neighbors(prev_in_row)
+                .find(|&n| !seen.contains(&n) && is_adjacent(n, above))
+                .expect("Missing grid cell");
+            seen.insert(cell);
+            next_row.push(cell);
+        }
+
+        rows.push(next_row.clone());
+        prev_row = next_row;
+    }
+
+    return rows;
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+// Lookup the row, column of the given id.
+fn grid_index_of(id: NodeId, graph: &Graph, rows: &[Vec<NodeIndex>]) -> GridIndex {
+    for (r, row) in rows.iter().enumerate() {
+        for (c, &idx) in row.iter().enumerate() {
+            if graph[idx] == id {
+                return (r as CoordPrim, c as CoordPrim);
+            }
+        }
+    }
+    // N/A for this case
+    panic!("Failed to find");
+}
 
-    /*
-    #[test]
-    fn test_puzzle_a() {
-        let vec1: Vec<String> = vec!["7,1", "11,1", "11,7", "9,7", "9,5", "2,5", "2,3", "7,3"]
-            .iter()
-            .map(|s| s.to_string())
-            .collect();
-        let expected = 0;
-        assert_eq!(puzzle_a(&vec1), expected);
-    }*/
+// Math helper functions
+fn sub(a: (CoordPrim, CoordPrim), b: (CoordPrim, CoordPrim)) -> (CoordPrim, CoordPrim) {
+    return (a.0 - b.0, a.1 - b.1);
+}
+
+fn add(a: (CoordPrim, CoordPrim), b: (CoordPrim, CoordPrim)) -> (CoordPrim, CoordPrim) {
+    return (a.0 + b.0, a.1 + b.1);
+}
+
+fn det2(a: (CoordPrim, CoordPrim), b: (CoordPrim, CoordPrim)) -> CoordPrim {
+    return a.0 * b.1 - a.1 * b.0;
+}
+
+fn scale(v: (CoordPrim, CoordPrim), factor: CoordPrim) -> (CoordPrim, CoordPrim) {
+    return (v.0 * factor, v.1 * factor);
+}
+
+/// Align graph to grid, then lookup grid
+/// ```
+/// let vec1: Vec<String> = vec![
+///     "7-8","6-9,8","1-4,6","5-7,6,2","9-2,4","3-1","8-3"
+/// ].iter().map(|s| s.to_string()).collect();
+/// let coords = vec![(1, (11, 20)), (2, (10, 22)), (3, (12, 20))];
+/// assert_eq!(day06::puzzle_b(&vec1, 7, &coords), (12, 22));
+/// ```
+pub fn puzzle_b(
+    string_list: &Vec<String>,
+    node_lookup: NodeId,
+    coords: &Vec<(NodeId, GridIndex)>,
+) -> (CoordPrim, CoordPrim) {
+    let graph = build_graph(string_list);
+    let rows = extract_grid_rows(&graph);
+
+    // Cramer's rule compares area ratios to generate a vector
+    // Think of it as: To get to target, we need to move some amount of 1 vector, and some amount of another
+    // (Step A, Step B), which become weights.
+    // These weights are "how big a parallelogram the target makes with the other direction, divded by both together"
+    // With my lack of ability to visualize, this is very hard to understand, but the math checks out.
+    // another way to think of it: Cross-multiplication with two unknown multiplers
+
+    // Find where each anchor node and the target node sit in (row, col) grid coordinates.
+    let anchor1_grid = grid_index_of(coords[0].0, &graph, &rows);
+    let anchor2_grid = grid_index_of(coords[1].0, &graph, &rows);
+    let anchor3_grid = grid_index_of(coords[2].0, &graph, &rows);
+    let target_grid = grid_index_of(node_lookup, &graph, &rows);
+
+    // Measure grid-step offsets relative to anchor 1 as the local grid origin.
+    let step_to_anchor2 = sub(anchor2_grid, anchor1_grid);
+    let step_to_anchor3 = sub(anchor3_grid, anchor1_grid);
+    let step_to_target = sub(target_grid, anchor1_grid);
+
+    // Use Cramer's rule on the 2x2 grid-step system to find the weights
+    // basis_det is the signed area of the parallelogram formed by the steps, and is needed
+    // to translate back to the real world
+    let basis_det = det2(step_to_anchor2, step_to_anchor3);
+
+    let anchor2_weight_num = det2(step_to_target, step_to_anchor3);
+    let anchor3_weight_num = det2(step_to_anchor2, step_to_target);
+
+    // Convert to real world offsets
+    let world_offset_anchor1 = coords[0].1;
+    let world_offset_anchor2 = sub(coords[1].1, world_offset_anchor1);
+    let world_offset_anchor3 = sub(coords[2].1, world_offset_anchor1);
+
+    // Combine the scaled world offsets and divide by `basis_det` to complete
+    // Cramer's rule, then add anchor 1's world position to get the final coordinate.
+    let scaled_world_offset = add(
+        scale(world_offset_anchor2, anchor2_weight_num),
+        scale(world_offset_anchor3, anchor3_weight_num),
+    );
+    let target_world = add(
+        world_offset_anchor1,
+        (
+            scaled_world_offset.0 / basis_det,
+            scaled_world_offset.1 / basis_det,
+        ),
+    );
+
+    return (target_world.0, target_world.1);
 }

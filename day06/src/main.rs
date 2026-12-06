@@ -10,6 +10,8 @@ fn main() {
     let value = puzzle_a(&lines);
     println!("Answer to 1st question: {}", value);
 
-    let value_b = puzzle_b(&lines);
-    println!("Answer to 2nd question: {}", value_b);
+    let coords = vec![(1, (47, 30)), (2, (29, 59)), (3, (56, 35))];
+
+    let value_b = puzzle_b(&lines, 2026, &coords);
+    println!("Answer to 2nd question: {}, {}", value_b.0, value_b.1);
 }
