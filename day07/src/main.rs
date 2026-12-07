@@ -8,7 +8,7 @@ fn main() {
     let lines = load_no_blanks(filename);
 
     let value = puzzle_a(&lines);
-    println!("Answer to 1st question: {}", value);
+    println!("Answer to 1st question: {},{}", value.0, value.1);
 
     let value_b = puzzle_b(&lines);
     println!("Answer to 2nd question: {}", value_b);
