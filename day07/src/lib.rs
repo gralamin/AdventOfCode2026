@@ -72,54 +72,158 @@ fn parse(string_list: &Vec<String>) -> Vec<InputCoords> {
     return result;
 }
 
+fn handle_offset(
+    label: &Label,
+    offset: &GridLoc,
+    other_label: &Label,
+    attempts_left: usize,
+    start_attempts: usize,
+    old_len: usize,
+    cur_len: usize,
+    queue: &mut VecDeque<(usize, usize, InputCoords)>,
+    result: &mut HashMap<Label, GridLoc>,
+) {
+    // Straight forward logic
+    if result.contains_key(other_label) {
+        let coord: GridLoc = *offset + result[other_label];
+        result.insert(label.clone(), coord);
+        return;
+    }
+
+    // Reverse logic, this is a second entry that we need to reverse to get a value
+    if result.contains_key(label) {
+        let base_coord = result[label];
+        let coord: GridLoc = base_coord - *offset;
+        result.insert(label.clone(), coord);
+        return;
+    }
+
+    // Requeue cases
+    if cur_len == old_len {
+        if attempts_left > 0 {
+            // No change since last seen, drop attempt count
+            queue.push_back((
+                cur_len,
+                attempts_left - 1,
+                InputCoords::Offset(label.clone(), offset.clone(), other_label.clone()),
+            ));
+        } else {
+            info!("Discarding");
+        }
+    } else {
+        // len is different, reset attempts
+        queue.push_back((
+            cur_len,
+            start_attempts,
+            InputCoords::Offset(label.clone(), offset.clone(), other_label.clone()),
+        ));
+    }
+}
+
+fn handle_between(
+    label: &Label,
+    between1: &Label,
+    between2: &Label,
+    attempts_left: usize,
+    start_attempts: usize,
+    old_len: usize,
+    cur_len: usize,
+    queue: &mut VecDeque<(usize, usize, InputCoords)>,
+    result: &mut HashMap<Label, GridLoc>,
+) {
+    // Straight forward case
+    if result.contains_key(between1) && result.contains_key(between2) {
+        let a_coord = result[between1];
+        let b_coord = result[between2];
+        let coord = GridLoc::new((a_coord.x + b_coord.x) / 2, (a_coord.y + b_coord.y) / 2);
+        result.insert(label.clone(), coord);
+        return;
+    }
+
+    // What if we need to find between2?
+    if result.contains_key(between1) && result.contains_key(label) {
+        // x = bx+ax / 2
+        // 2x = bx+ax
+        // 2x-bx = ax
+        let label_coord = result[label];
+        let a_coord = result[between1];
+        let coord = GridLoc::new(label_coord.x * 2 - a_coord.x, label_coord.y * 2 - a_coord.y);
+        result.insert(between2.clone(), coord);
+        return;
+    }
+
+    // What if we need to find between1?
+    if result.contains_key(between2) && result.contains_key(label) {
+        let label_coord = result[label];
+        let a_coord = result[between2];
+        let coord = GridLoc::new(label_coord.x * 2 - a_coord.x, label_coord.y * 2 - a_coord.y);
+        result.insert(between1.clone(), coord);
+        return;
+    }
+
+    // Can't do anything with this, requeue
+    if cur_len == old_len {
+        if attempts_left > 0 {
+            // No change since last seen, drop attempt count
+            queue.push_back((
+                cur_len,
+                attempts_left - 1,
+                InputCoords::Between(label.clone(), between1.clone(), between2.clone()),
+            ));
+        } else {
+            info!("Discarding");
+        }
+    } else {
+        // len is different, reset attempts
+        queue.push_back((
+            cur_len,
+            start_attempts,
+            InputCoords::Between(label.clone(), between1.clone(), between2.clone()),
+        ));
+    }
+}
+
 fn input_to_sparse_map(inputs: &Vec<InputCoords>) -> HashMap<Label, GridLoc> {
     let mut result: HashMap<Label, GridLoc> = HashMap::new();
-    let mut queue: VecDeque<(usize, &InputCoords)> = VecDeque::new();
+    let mut queue: VecDeque<(usize, usize, InputCoords)> = VecDeque::new();
     let start_len = inputs.len();
+    let start_attempts = 5;
     for input in inputs {
-        queue.push_back((start_len, input));
+        queue.push_back((start_len, start_attempts, input.clone()));
     }
-    let mut first_count = inputs.len();
-    while let Some((old_len, cur)) = queue.pop_front() {
+    while let Some((old_len, attempts_left, cur)) = queue.pop_front() {
         let cur_len = queue.len() + 1; // Treat us as still on the queue
         info!("Processing: {:?} ({} - {})", cur, old_len, cur_len);
-        if cur_len == old_len {
-            if first_count > 0 {
-                // We may be in first go through
-                // just remove from count
-                first_count -= 1;
-            } else {
-                // Prune this branch
-                info!("Discarding");
-                continue;
-            }
-        }
         match cur {
             InputCoords::Coord(label, coord) => {
                 // map directly
-                result.insert(label.clone(), *coord);
+                result.insert(label.clone(), coord);
             }
             InputCoords::Offset(label, offset, other_label) => {
-                // Check if we have the offset
-                if result.contains_key(other_label) {
-                    let coord: GridLoc = *offset + result[other_label];
-                    result.insert(label.clone(), coord);
-                } else {
-                    // Can't do this yet, back on queue
-                    queue.push_back((cur_len, cur));
-                }
+                handle_offset(
+                    &label,
+                    &offset,
+                    &other_label,
+                    attempts_left,
+                    start_attempts,
+                    old_len,
+                    cur_len,
+                    &mut queue,
+                    &mut result,
+                );
             }
             InputCoords::Between(label, between1, between2) => {
-                if result.contains_key(between1) && result.contains_key(between2) {
-                    let a_coord = result[between1];
-                    let b_coord = result[between2];
-                    let coord =
-                        GridLoc::new((a_coord.x + b_coord.x) / 2, (a_coord.y + b_coord.y) / 2);
-                    result.insert(label.clone(), coord);
-                } else {
-                    // Can't do this yet, back on queue
-                    queue.push_back((cur_len, cur));
-                }
+                handle_between(
+                    &label,
+                    &between1,
+                    &between2,
+                    attempts_left,
+                    start_attempts,
+                    old_len,
+                    cur_len,
+                    &mut queue,
+                    &mut result,
+                );
             }
         }
     }
@@ -149,15 +253,28 @@ pub fn puzzle_a(string_list: &Vec<String>) -> (i32, i32) {
     return (coord.x, coord.y);
 }
 
-/// Foo
+/// Solve for X instead. This is trickier as its a system of equations
+/// instead of being its own clue. Reverse label doesn't work,
+/// Looks like its a series of linear equations we need to solve.
+/// TODO: Tomorrow, try Guassian Elimination.
 /// ```
 /// let vec1: Vec<String> = vec![
-///     "foo"
+///     "A is at 10606,13707",
+///     "B is +17,-161 from A",
+///     "C is -91,+60 from D",
+///     "E is at 10379,13888",
+///     "G is +0,-0 from H",
+///     "X is at 9960,13817",
+///     "D is between E and B"
 /// ].iter().map(|s| s.to_string()).collect();
-/// assert_eq!(day07::puzzle_b(&vec1), 0);
+/// assert_eq!(day07::puzzle_b(&vec1), (9960, 13817));
 /// ```
-pub fn puzzle_b(string_list: &Vec<String>) -> u32 {
-    return 0;
+pub fn puzzle_b(string_list: &Vec<String>) -> (i32, i32) {
+    let inputs = parse(string_list);
+    let sparse_map = input_to_sparse_map(&inputs);
+    let target = Label::new("X");
+    let coord = sparse_map[&target];
+    return (coord.x, coord.y);
 }
 
 #[cfg(test)]
@@ -211,5 +328,28 @@ mod tests {
         ));
         let result = input_to_sparse_map(&inputs);
         assert_eq!(result.len(), 0);
+    }
+
+    #[test]
+    fn test_input_sparse_map_reverse_logc() {
+        let label_a = Label::new("a");
+        let label_b = Label::new("b");
+        let label_c = Label::new("c");
+        let label_d = Label::new("d");
+        let mut inputs = vec![
+            InputCoords::Coord(label_a.clone(), GridLoc::new(1, 1)),
+            InputCoords::Offset(label_d.clone(), GridLoc::new(3, 15), label_a.clone()),
+        ];
+        let result = input_to_sparse_map(&inputs);
+        assert_eq!(result.len(), 2);
+
+        inputs.push(InputCoords::Between(
+            label_c.clone(),
+            label_a.clone(),
+            label_b.clone(),
+        ));
+        inputs.push(InputCoords::Coord(label_c.clone(), GridLoc::new(20, 20)));
+        let result = input_to_sparse_map(&inputs);
+        assert_eq!(result.len(), 4);
     }
 }

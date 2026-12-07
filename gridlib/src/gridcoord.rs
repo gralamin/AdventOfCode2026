@@ -2,7 +2,7 @@ pub use crate::direction::Direction;
 
 use std::cmp::Ordering;
 use std::fmt::{Display, Formatter};
-use std::ops::Add;
+use std::ops::{Add, Sub};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct GridCoordinate {
@@ -46,12 +46,15 @@ impl PartialOrd for GridCoordinate {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub struct GridCoordinateInf<T: Clone + Copy + Add<Output = T> + From<i32> + Ord> {
+pub struct GridCoordinateInf<T: Clone + Copy + Add<Output = T> + Sub<Output = T> + From<i32> + Ord>
+{
     pub x: T,
     pub y: T,
 }
 
-impl<T: Clone + Copy + Add<Output = T> + From<i32> + Ord> std::ops::Add for GridCoordinateInf<T> {
+impl<T: Clone + Copy + Add<Output = T> + Sub<Output = T> + From<i32> + Ord> std::ops::Add
+    for GridCoordinateInf<T>
+{
     type Output = GridCoordinateInf<T>;
 
     fn add(self, other: GridCoordinateInf<T>) -> GridCoordinateInf<T> {
@@ -62,7 +65,20 @@ impl<T: Clone + Copy + Add<Output = T> + From<i32> + Ord> std::ops::Add for Grid
     }
 }
 
-impl<T: Clone + Copy + Add<Output = T> + From<i32> + Ord> GridCoordinateInf<T> {
+impl<T: Clone + Copy + Add<Output = T> + Sub<Output = T> + From<i32> + Ord> std::ops::Sub
+    for GridCoordinateInf<T>
+{
+    type Output = GridCoordinateInf<T>;
+
+    fn sub(self, other: GridCoordinateInf<T>) -> GridCoordinateInf<T> {
+        return GridCoordinateInf {
+            x: self.x - other.x,
+            y: self.y - other.y,
+        };
+    }
+}
+
+impl<T: Clone + Copy + Add<Output = T> + Sub<Output = T> + From<i32> + Ord> GridCoordinateInf<T> {
     pub fn new(x: T, y: T) -> GridCoordinateInf<T> {
         return GridCoordinateInf { x: x, y: y };
     }
@@ -89,8 +105,15 @@ impl<T: Clone + Copy + Add<Output = T> + From<i32> + Ord> GridCoordinateInf<T> {
             };
     }
 }
-impl<T: Clone + Copy + Add<Output = T> + From<i32> + std::ops::Mul<Output = T> + Ord>
-    GridCoordinateInf<T>
+impl<
+        T: Clone
+            + Copy
+            + Add<Output = T>
+            + Sub<Output = T>
+            + From<i32>
+            + std::ops::Mul<Output = T>
+            + Ord,
+    > GridCoordinateInf<T>
 {
     pub fn move_dir_dist(&self, direction: Direction, distance: T) -> GridCoordinateInf<T> {
         let plus_one: T = 1.into();
@@ -115,7 +138,7 @@ impl<T: Clone + Copy + Add<Output = T> + From<i32> + std::ops::Mul<Output = T> +
     }
 }
 
-impl<T: Clone + Copy + Add<Output = T> + From<i32> + Display + Ord> Display
+impl<T: Clone + Copy + Add<Output = T> + Sub<Output = T> + From<i32> + Display + Ord> Display
     for GridCoordinateInf<T>
 {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
@@ -123,7 +146,9 @@ impl<T: Clone + Copy + Add<Output = T> + From<i32> + Display + Ord> Display
     }
 }
 
-impl<T: Clone + Copy + Add<Output = T> + From<i32> + Ord> Ord for GridCoordinateInf<T> {
+impl<T: Clone + Copy + Add<Output = T> + Sub<Output = T> + From<i32> + Ord> Ord
+    for GridCoordinateInf<T>
+{
     fn cmp(&self, other: &Self) -> std::cmp::Ordering {
         // You can customize the ordering logic here.
         // For example, you might prioritize y-coordinate, then x-coordinate:
@@ -131,7 +156,9 @@ impl<T: Clone + Copy + Add<Output = T> + From<i32> + Ord> Ord for GridCoordinate
     }
 }
 
-impl<T: Clone + Copy + Add<Output = T> + From<i32> + Ord> PartialOrd for GridCoordinateInf<T> {
+impl<T: Clone + Copy + Add<Output = T> + Sub<Output = T> + From<i32> + Ord> PartialOrd
+    for GridCoordinateInf<T>
+{
     fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
         Some(self.cmp(other))
     }
