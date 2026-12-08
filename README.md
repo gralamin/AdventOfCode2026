@@ -2,13 +2,14 @@
 Advent of Code for 2026 - https://adventofcode.com/2026
 
 **AI Disclosure:**
-NO AI WAS USED
+NO AI WAS USED BY ME.
+It is possible other people whose code I looked at used AI, I cannot verify that.
 
 ## Creating a new date executable
 
 Per day, remember to:
 ```
-export day=day07
+export day=day08
 cd $(git rev-parse --show-toplevel)
 git checkout README.md
 git branch --set-upstream-to=origin/main
