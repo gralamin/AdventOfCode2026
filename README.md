@@ -9,7 +9,7 @@ It is possible other people whose code I looked at used AI, I cannot verify that
 
 Per day, remember to:
 ```
-export day=day08
+export day=day10
 cd $(git rev-parse --show-toplevel)
 git checkout README.md
 git branch --set-upstream-to=origin/main
