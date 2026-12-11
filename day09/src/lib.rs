@@ -5,11 +5,9 @@ pub use filelib::load_no_blanks;
 use gridlib::Direction;
 use gridlib::Grid;
 use gridlib::GridCoordinate;
-use gridlib::GridOverlay;
 use gridlib::GridPrintable;
-use gridlib::GridRotation;
 use gridlib::GridTraversable;
-use gridlib::SimpleGridOverlay;
+use std::collections::VecDeque;
 
 #[cfg(not(test))]
 use log::info;
@@ -78,6 +76,33 @@ impl GridPrintable for TileType {
 }
 
 type PuzzleGrid = Grid<TileType>;
+
+
+fn pipe_exits(tile: TileType) -> &'static [Direction] {
+    match tile {
+        TileType::Vertical => &[Direction::NORTH, Direction::SOUTH],
+        TileType::Horizontal => &[Direction::EAST, Direction::WEST],
+        TileType::DownRight => &[Direction::SOUTH, Direction::EAST],
+        TileType::DownLeft => &[Direction::SOUTH, Direction::WEST],
+        TileType::UpRight => &[Direction::NORTH, Direction::EAST],
+        TileType::UpLeft => &[Direction::NORTH, Direction::WEST],
+        TileType::Obstruction | TileType::Damaged => &[],
+    }
+}
+
+fn opposite_dir(dir: Direction) -> Direction {
+    match dir {
+        Direction::NORTH => Direction::SOUTH,
+        Direction::SOUTH => Direction::NORTH,
+        Direction::EAST => Direction::WEST,
+        Direction::WEST => Direction::EAST,
+        _ => panic!("Unexpected direction: {:?}", dir),
+    }
+}
+
+fn tile_opens_toward(tile: TileType, dir: Direction) -> bool {
+    pipe_exits(tile).contains(&dir)
+}
 
 fn get_position_factor(coord: GridCoordinate) -> TraceTime {
     return 1 + coord.y + coord.x * 1000;
@@ -355,22 +380,286 @@ pub fn puzzle_a(string_list: &Vec<String>) -> TraceTime {
     for coord in puzzle.coord_iter() {
         let v = puzzle.get_value(coord).unwrap();
         let time_needed = get_time(coord, v);
-        info!("{:?} -> {:?} -> {}", coord, v, time_needed);
+        //info!("{:?} -> {:?} -> {}", coord, v, time_needed);
         print_cost += time_needed;
     }
 
     return print_cost;
 }
 
-/// Foo
+/// We must make a single connected circuit.
 /// ```
 /// let vec1: Vec<String> = vec![
-///     "foo"
+///     "..........",
+///     ".|.F..|...",
+///     "..|....-..",
+///     "...L.F-..J",
+///     "L...#...-.",
+///     ".....-...|",
+///     "..7#L..|..",
+///     "|.........",
+///     "..||..-.-.",
+///     ".........."
 /// ].iter().map(|s| s.to_string()).collect();
-/// assert_eq!(day09::puzzle_b(&vec1), 0);
+/// assert_eq!(day09::puzzle_b(&vec1), 2663193);
 /// ```
-pub fn puzzle_b(string_list: &Vec<String>) -> u32 {
-    return 0;
+pub fn puzzle_b(string_list: &Vec<String>) -> TraceTime {
+    let mut puzzle = parse(string_list);
+    info!("Initial");
+    print_map(&puzzle);
+
+    // Use plain fill_map (no DSU cycle blocking)
+    fill_map(&mut puzzle);
+    info!("Filled");
+    print_map(&puzzle);
+
+    let target_pipe_count = puzzle
+        .coord_iter()
+        .filter(|&c| puzzle.get_value(c).unwrap() != TileType::Obstruction)
+        .count();
+
+    let damaged_coords: Vec<GridCoordinate> = puzzle
+        .coord_iter()
+        .filter(|&c| puzzle.get_value(c).unwrap() == TileType::Damaged)
+        .collect();
+
+    if !solve_no_dsu(&mut puzzle, &damaged_coords, 0, target_pipe_count) {
+        panic!("Unable to find solution");
+    }
+
+    info!("More Filled Loop");
+    print_map(&puzzle);
+
+    let mut print_cost = 0;
+    for coord in puzzle.coord_iter() {
+        let v = puzzle.get_value(coord).unwrap();
+        print_cost += get_time(coord, v);
+    }
+    return print_cost;
+}
+
+// We initially tried a DSU and that was too slow so here is the new solution
+// We look at neighbors to try and smart trial and error, try whatever pieces are valid, and try to catch mini-loops where we can.
+fn solve_no_dsu(
+    grid: &mut PuzzleGrid,
+    damaged_coords: &[GridCoordinate],
+    index: usize,
+    target_pipe_count: usize,
+) -> bool {
+    if index >= damaged_coords.len() {
+        return is_single_continuous_loop(grid);
+    }
+
+    let pos = damaged_coords[index];
+    if grid.get_value(pos).unwrap() != TileType::Damaged {
+        return solve_no_dsu(grid, damaged_coords, index + 1, target_pipe_count);
+    }
+
+    let (candidates, check_loop_after) = get_possible_tiles(grid, pos);
+    if candidates.is_empty() {
+        return false;
+    }
+
+    for tile in candidates {
+        grid.set_value(pos, tile);
+
+        if check_loop_after {
+            match check_loop_from(grid, pos, target_pipe_count) {
+                LoopStatus::InvalidSubloop => {
+                    grid.set_value(pos, TileType::Damaged);
+                    continue;
+                }
+                LoopStatus::Solved => return true,
+                LoopStatus::Open => {}
+            }
+        }
+
+        if solve_no_dsu(grid, damaged_coords, index + 1, target_pipe_count) {
+            return true;
+        }
+
+        grid.set_value(pos, TileType::Damaged);
+    }
+
+    return false;
+}
+
+enum LoopStatus {
+    Open,
+    InvalidSubloop,
+    Solved,
+}
+
+fn check_loop_from(
+    grid: &PuzzleGrid,
+    start: GridCoordinate,
+    target_pipe_count: usize,
+) -> LoopStatus {
+    let start_tile = grid.get_value(start).unwrap();
+    let Some(&first_dir) = pipe_exits(start_tile).first() else {
+        return LoopStatus::Open;
+    };
+
+    let mut curr = start;
+    let mut dir = first_dir;
+    let mut loop_len = 1;
+
+    loop {
+        let adj = grid.get_adjacent_coordinates_and_direction(curr);
+        let Some((next_coord, _)) = adj.into_iter().find(|(_, d)| *d == dir) else {
+            return LoopStatus::Open;
+        };
+        let next_tile = grid.get_value(next_coord).unwrap();
+        if matches!(next_tile, TileType::Damaged | TileType::Obstruction) {
+            return LoopStatus::Open;
+        }
+        let incoming = opposite_dir(dir);
+        let exits = pipe_exits(next_tile);
+        if !exits.contains(&incoming) {
+            return LoopStatus::InvalidSubloop;
+        }
+
+        loop_len += 1;
+        if next_coord == start {
+            return if loop_len - 1 < target_pipe_count {
+                LoopStatus::InvalidSubloop
+            } else {
+                LoopStatus::Solved
+            };
+        }
+
+        dir = if exits[0] == incoming { exits[1] } else { exits[0] };
+        curr = next_coord;
+    }
+}
+
+fn get_possible_tiles(grid: &PuzzleGrid, pos: GridCoordinate) -> (Vec<TileType>, bool) {
+    let adj = grid.get_adjacent_coordinates_and_direction(pos);
+    let mut required = Vec::with_capacity(4);
+    let mut possible = Vec::with_capacity(4);
+
+    for dir in Direction::cardinal_iterator() {
+        let Some((n_coord, _)) = adj.iter().find(|(_, d)| *d == *dir) else {
+            continue;
+        };
+        let n_tile = grid.get_value(*n_coord).unwrap();
+        match n_tile {
+            TileType::Obstruction => {}
+            TileType::Damaged => possible.push(dir),
+            _ => {
+                if tile_opens_toward(n_tile, opposite_dir(*dir)) {
+                    required.push(dir);
+                }
+            }
+        }
+    }
+
+    if required.len() > 2 {
+        return (vec![], false);
+    }
+    if required.len() == 2 {
+        return (vec![dirs_to_tile(*required[0], *required[1])], true);
+    }
+    if required.len() == 1 {
+        let tiles = possible
+            .into_iter()
+            .map(|d| dirs_to_tile(*required[0], *d))
+            .collect();
+        return (tiles, false);
+    }
+
+    let mut tiles = Vec::new();
+    for i in 0..possible.len() {
+        for j in (i + 1)..possible.len() {
+            tiles.push(dirs_to_tile(*possible[i], *possible[j]));
+        }
+    }
+    (tiles, false)
+}
+
+fn dirs_to_tile(a: Direction, b: Direction) -> TileType {
+    match (a, b) {
+        (Direction::WEST, Direction::EAST) | (Direction::EAST, Direction::WEST) => TileType::Horizontal,
+        (Direction::NORTH, Direction::SOUTH) | (Direction::SOUTH, Direction::NORTH) => TileType::Vertical,
+        (Direction::EAST, Direction::SOUTH) | (Direction::SOUTH, Direction::EAST) => TileType::DownRight,
+        (Direction::EAST, Direction::NORTH) | (Direction::NORTH, Direction::EAST) => TileType::UpRight,
+        (Direction::WEST, Direction::SOUTH) | (Direction::SOUTH, Direction::WEST) => TileType::DownLeft,
+        (Direction::WEST, Direction::NORTH) | (Direction::NORTH, Direction::WEST) => TileType::UpLeft,
+        _ => panic!("Invalid direction pair: {:?}, {:?}", a, b),
+    }
+}
+
+/// Checks that:
+/// 1. No `Damaged` tiles remain.
+/// 2. Every placed pipe has both exits connected to a neighbor that opens back.
+/// 3. All placed pipes form a single connected loop (degree-2 everywhere, 1 component).
+fn is_single_continuous_loop(grid: &PuzzleGrid) -> bool {
+    let mut pipe_coords = Vec::new();
+    let width = grid.get_width();
+    let height = grid.get_height();
+
+    for coord in grid.coord_iter() {
+        let tile = grid.get_value(coord).unwrap();
+        match tile {
+            TileType::Damaged => return false,
+            TileType::Obstruction => {}
+            _ => pipe_coords.push(coord),
+        }
+    }
+
+    if pipe_coords.is_empty() {
+        return false;
+    }
+
+    // Build adjacency list and verify every pipe connects cleanly to 2 neighbors.
+    let mut connected_neighbors: Vec<Vec<GridCoordinate>> = vec![Vec::new(); width * height];
+
+    let coord_to_index = |c: GridCoordinate| -> usize { c.y * width + c.x };
+
+    for &coord in &pipe_coords {
+        let tile = grid.get_value(coord).unwrap();
+        let exits = pipe_exits(tile);
+        let adj = grid.get_adjacent_coordinates_and_direction(coord);
+
+        let mut links = Vec::with_capacity(2);
+        for &exit in exits {
+            let Some((n_coord, _)) = adj.iter().find(|(_, dir)| *dir == exit) else {
+                return false;
+            };
+            let n_tile = grid.get_value(*n_coord).unwrap();
+            if !tile_opens_toward(n_tile, opposite_dir(exit)) {
+                return false;
+            }
+            links.push(*n_coord);
+        }
+
+        if links.len() != 2 {
+            return false;
+        }
+        connected_neighbors[coord_to_index(coord)] = links;
+    }
+
+    // BFS from the first pipe tile to verify all pipes belong to one loop.
+    let mut visited = vec![false; width * height];
+    let mut queue = VecDeque::new();
+
+    let start = pipe_coords[0];
+    visited[coord_to_index(start)] = true;
+    queue.push_back(start);
+    let mut visited_count = 0;
+
+    while let Some(curr) = queue.pop_front() {
+        visited_count += 1;
+        for &next in &connected_neighbors[coord_to_index(curr)] {
+            let next_index = coord_to_index(next);
+            if !visited[next_index] {
+                visited[next_index] = true;
+                queue.push_back(next);
+            }
+        }
+    }
+
+    return visited_count == pipe_coords.len();
 }
 
 #[cfg(test)]
@@ -401,5 +690,22 @@ mod tests {
             get_time(GridCoordinate::new(2, 25), TileType::UpLeft),
             26338
         );
+    }
+
+    #[test]
+    fn test_puzzle_b() {
+        let vec1: Vec<String> = vec!["F-7", "|#|", "L-J"]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let expected = 50104;
+        assert_eq!(puzzle_b(&vec1), expected);
+
+        let vec1: Vec<String> = vec!["...#..", "......", "F...F.", "L..7..", "......", "...#.."]
+            .iter()
+            .map(|s| s.to_string())
+            .collect();
+        let expected = 662985;
+        assert_eq!(puzzle_b(&vec1), expected);
     }
 }
