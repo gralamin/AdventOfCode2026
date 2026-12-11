@@ -77,7 +77,6 @@ impl GridPrintable for TileType {
 
 type PuzzleGrid = Grid<TileType>;
 
-
 fn pipe_exits(tile: TileType) -> &'static [Direction] {
     match tile {
         TileType::Vertical => &[Direction::NORTH, Direction::SOUTH],
@@ -528,7 +527,11 @@ fn check_loop_from(
             };
         }
 
-        dir = if exits[0] == incoming { exits[1] } else { exits[0] };
+        dir = if exits[0] == incoming {
+            exits[1]
+        } else {
+            exits[0]
+        };
         curr = next_coord;
     }
 }
@@ -579,12 +582,24 @@ fn get_possible_tiles(grid: &PuzzleGrid, pos: GridCoordinate) -> (Vec<TileType>,
 
 fn dirs_to_tile(a: Direction, b: Direction) -> TileType {
     match (a, b) {
-        (Direction::WEST, Direction::EAST) | (Direction::EAST, Direction::WEST) => TileType::Horizontal,
-        (Direction::NORTH, Direction::SOUTH) | (Direction::SOUTH, Direction::NORTH) => TileType::Vertical,
-        (Direction::EAST, Direction::SOUTH) | (Direction::SOUTH, Direction::EAST) => TileType::DownRight,
-        (Direction::EAST, Direction::NORTH) | (Direction::NORTH, Direction::EAST) => TileType::UpRight,
-        (Direction::WEST, Direction::SOUTH) | (Direction::SOUTH, Direction::WEST) => TileType::DownLeft,
-        (Direction::WEST, Direction::NORTH) | (Direction::NORTH, Direction::WEST) => TileType::UpLeft,
+        (Direction::WEST, Direction::EAST) | (Direction::EAST, Direction::WEST) => {
+            TileType::Horizontal
+        }
+        (Direction::NORTH, Direction::SOUTH) | (Direction::SOUTH, Direction::NORTH) => {
+            TileType::Vertical
+        }
+        (Direction::EAST, Direction::SOUTH) | (Direction::SOUTH, Direction::EAST) => {
+            TileType::DownRight
+        }
+        (Direction::EAST, Direction::NORTH) | (Direction::NORTH, Direction::EAST) => {
+            TileType::UpRight
+        }
+        (Direction::WEST, Direction::SOUTH) | (Direction::SOUTH, Direction::WEST) => {
+            TileType::DownLeft
+        }
+        (Direction::WEST, Direction::NORTH) | (Direction::NORTH, Direction::WEST) => {
+            TileType::UpLeft
+        }
         _ => panic!("Invalid direction pair: {:?}, {:?}", a, b),
     }
 }
