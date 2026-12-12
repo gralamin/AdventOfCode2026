@@ -1,11 +1,11 @@
-use day10::load_no_blanks;
+use day10::load;
 use day10::puzzle_a;
 use day10::puzzle_b;
 
 fn main() {
     colog::init();
     let filename = "input";
-    let lines = load_no_blanks(filename);
+    let lines = load(filename).lines().map(|s| s.to_string()).collect();
 
     let value = puzzle_a(&lines);
     println!("Answer to 1st question: {}", value);
