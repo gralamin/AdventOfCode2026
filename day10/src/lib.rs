@@ -5,6 +5,8 @@ pub use filelib::load;
 use gridlib::{Direction, Grid, GridCoordinate, GridTraversable};
 use gridlib::{GridOverlay, GridPrintable};
 
+use std::cmp::Ordering;
+use std::collections::BinaryHeap;
 use std::collections::{HashMap, HashSet, VecDeque};
 
 type PathType = Vec<Direction>;
@@ -353,15 +355,199 @@ fn hungarian(cost: &Vec<Vec<usize>>) -> Vec<usize> {
     return assignment;
 }
 
-/// Foo
+/// Get robots to shelters if we need to move all robots at once per action
 /// ```
 /// let vec1: Vec<String> = vec![
-///     "foo"
+///     "###################",
+///     "#@#...#@....#@....#",
+///     "#.#.#.#.###.#.#####",
+///     "#...#.#.#.#.#.#...#",
+///     "#.#####.#.#.#.#.#.#",
+///     "#....S#...#S#...#S#",
+///     "###################",
+/// "",
+/// "#########################",
+/// "#@..#.#@....#@..#.#@....#",
+/// "#.###.#.#####.#.#.#####.#",
+/// "#.....#.#...#.#.#.#.#...#",
+/// "#####.#.#.###.###.#.#.###",
+/// "#....S#....S#....S#....S#",
+/// "#########################",
+/// "",
+/// "#########################",
+/// "#@..#...#@....#.#@......#",
+/// "#.#.#.#.#.#####.#.#.#####",
+/// "#.#...#.#.#.....#.#.....#",
+/// "#.#######.#.###.#.#####.#",
+/// "#...#...#.#...#.#.#...#.#",
+/// "#.#.#.###.###.#.#.###.#.#",
+/// "#.#....S#.....#S#...#..S#",
+/// "#########################"
 /// ].iter().map(|s| s.to_string()).collect();
-/// assert_eq!(day10::puzzle_b(&vec1), 0);
+/// assert_eq!(day10::puzzle_b(&vec1), 21*16*34);
 /// ```
-pub fn puzzle_b(string_list: &Vec<String>) -> u32 {
-    return 0;
+pub fn puzzle_b(string_list: &Vec<String>) -> usize {
+    let regions_and_bots = parse_regions_and_robots(string_list);
+    let instruction_amounts: Vec<usize> = regions_and_bots
+        .iter()
+        .map(|(region, robots)| astar_all_robots(region, robots).into_iter().sum())
+        .collect();
+    return instruction_amounts.iter().product();
+}
+
+/// Distance from every walkable tile to its nearest shelter (multi-source BFS).
+/// We use this as a herustic for A*.
+fn shelter_distances(region: &Region) -> HashMap<GridCoordinate, usize> {
+    let mut distance_to_shelter: HashMap<GridCoordinate, usize> = HashMap::new();
+    let mut queue: VecDeque<GridCoordinate> = VecDeque::new();
+
+    for shelter in get_shelter_locations(region) {
+        distance_to_shelter.insert(shelter, 0);
+        queue.push_back(shelter);
+    }
+
+    while let Some(coordinate) = queue.pop_front() {
+        let current_distance = distance_to_shelter[&coordinate];
+        for (neighbor, _direction) in region.get_adjacent_coordinates_and_direction(coordinate) {
+            if region.get_value(neighbor).unwrap() == TileType::CRYSTAL {
+                continue;
+            }
+            if !distance_to_shelter.contains_key(&neighbor) {
+                distance_to_shelter.insert(neighbor, current_distance + 1);
+                queue.push_back(neighbor);
+            }
+        }
+    }
+    return distance_to_shelter;
+}
+
+/// Heuristic: the farthest robot from its nearest shelter.
+/// None means some robot can never reach a shelter, so the state is a dead end.
+fn estimate_remaining_instructions(
+    distance_to_shelter: &HashMap<GridCoordinate, usize>,
+    positions: &[GridCoordinate],
+) -> Option<usize> {
+    let mut farthest_distance = 0;
+    for position in positions {
+        farthest_distance = farthest_distance.max(*distance_to_shelter.get(position)?);
+    }
+    return Some(farthest_distance);
+}
+
+struct SearchNode {
+    estimated_total_cost: usize, // instructions_used + remaining estimate
+    instructions_used: usize,
+    positions: Vec<GridCoordinate>,
+}
+
+// BinaryHeap is a max-heap, so reverse the comparison to pop the smallest estimate.
+// On a tie, more instructions used are likely to reach the goal sooner, so evaluate
+// those first.
+impl Ord for SearchNode {
+    fn cmp(&self, other: &Self) -> Ordering {
+        return other
+            .estimated_total_cost
+            .cmp(&self.estimated_total_cost)
+            .then(self.instructions_used.cmp(&other.instructions_used));
+    }
+}
+impl PartialOrd for SearchNode {
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        return Some(self.cmp(other));
+    }
+}
+impl PartialEq for SearchNode {
+    fn eq(&self, other: &Self) -> bool {
+        return self.estimated_total_cost == other.estimated_total_cost
+            && self.instructions_used == other.instructions_used;
+    }
+}
+impl Eq for SearchNode {}
+
+fn astar_all_robots(region: &Region, robots: &Vec<Robot>) -> Option<usize> {
+    let distance_to_shelter = shelter_distances(region);
+    let start_positions: Vec<GridCoordinate> = robots.iter().map(|r| r.location).collect();
+
+    let initial_estimate = estimate_remaining_instructions(&distance_to_shelter, &start_positions)?;
+    let mut fewest_instructions_to_state: HashMap<Vec<GridCoordinate>, usize> = HashMap::new();
+    let mut open_set = BinaryHeap::new();
+
+    fewest_instructions_to_state.insert(start_positions.clone(), 0);
+    open_set.push(SearchNode {
+        estimated_total_cost: initial_estimate,
+        instructions_used: 0,
+        positions: start_positions,
+    });
+
+    while let Some(SearchNode {
+        instructions_used,
+        positions,
+        .. // ignore remaining fields, neat!
+    }) = open_set.pop()
+    {
+        if all_on_shelters(region, &positions) {
+            return Some(instructions_used);
+        }
+
+        // Stale queue entry: a cheaper route to this state was found later
+        if instructions_used > fewest_instructions_to_state[&positions] {
+            continue;
+        }
+
+        for direction in Direction::cardinal_iterator() {
+            let next_positions = move_all(region, &positions, *direction);
+            if next_positions == positions || has_collision(&next_positions) {
+                continue; // no-op move or merged robots
+            }
+            let Some(remaining_estimate) =
+                estimate_remaining_instructions(&distance_to_shelter, &next_positions)
+            else {
+                continue;
+            };
+
+            let next_instructions_used = instructions_used + 1;
+            // map or is like `if let` but for `map`, we have a default value of true
+            // if we can't apply the function (None);
+            let is_improvement = fewest_instructions_to_state
+                .get(&next_positions)
+                .map_or(true, |&previous_best| {
+                    next_instructions_used < previous_best
+                });
+            if is_improvement {
+                fewest_instructions_to_state.insert(next_positions.clone(), next_instructions_used);
+                open_set.push(SearchNode {
+                    estimated_total_cost: next_instructions_used + remaining_estimate,
+                    instructions_used: next_instructions_used,
+                    positions: next_positions,
+                });
+            }
+        }
+    }
+    return None;
+}
+
+fn move_all(region: &Region, positions: &[GridCoordinate], dir: Direction) -> Vec<GridCoordinate> {
+    return positions
+        .iter()
+        .map(
+            |&coord| match region.get_coordinate_by_direction(coord, dir) {
+                Some(next) if region.get_value(next) != Some(TileType::CRYSTAL) => next,
+                _ => coord,
+            },
+        )
+        .collect();
+}
+
+fn all_on_shelters(region: &Region, positions: &[GridCoordinate]) -> bool {
+    return positions
+        .iter()
+        .all(|&c| region.get_value(c) == Some(TileType::SHELTER));
+}
+
+/// True if two robots share a tile (they can never be separated again).
+fn has_collision(positions: &[GridCoordinate]) -> bool {
+    let unique: HashSet<&GridCoordinate> = positions.iter().collect();
+    return unique.len() != positions.len();
 }
 
 #[cfg(test)]
