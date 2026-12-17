@@ -1,6 +1,5 @@
 use day12::load;
 use day12::puzzle_a;
-use day12::puzzle_b;
 
 fn main() {
     colog::init();
